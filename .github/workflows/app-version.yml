@@ -1,0 +1,45 @@
+# Trägt die neueste Release-Version von mj1985/astra_app in index.html ein.
+# Läuft alle 6 Stunden, auf Knopfdruck (Actions → "Run workflow")
+# und optional sofort per repository_dispatch (Typ "app-release") aus dem App-Repo.
+name: App-Version aktualisieren
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [app-release]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-version
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version eintragen und committen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(gh api repos/mj1985/astra_app/releases/latest --jq '.tag_name | ltrimstr("v")')
+          if ! [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+            echo "Unerwartete Version: '$version'" >&2
+            exit 1
+          fi
+          grep -q '<span data-app-version>' index.html || { echo "Markierung data-app-version fehlt in index.html" >&2; exit 1; }
+          sed -i -E "s|(<span data-app-version>)[^<]*(</span>)|\1${version}\2|" index.html
+          if git diff --quiet; then
+            echo "Version ${version} ist schon aktuell."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Version auf ${version} aktualisieren"
+          git push
